@@ -1,0 +1,1137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>StitchForge — Image to Embroidery Converter</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Serif+Display:ital@0;1&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --cream: #f5f0e8;
+    --warm-white: #faf8f4;
+    --ink: #1a1410;
+    --thread-red: #c0392b;
+    --thread-gold: #b8860b;
+    --thread-teal: #1a7a6e;
+    --thread-navy: #1e2d5a;
+    --muted: #8a7f72;
+    --border: #d9d0c2;
+    --panel: #f0ebe0;
+    --shadow: rgba(26,20,16,0.12);
+    --stitch-anim-speed: 1ms;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'DM Mono', monospace;
+    background: var(--cream);
+    color: var(--ink);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── Grain overlay ── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)' opacity='0.04'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 1000;
+    opacity: 0.6;
+  }
+
+  /* ── Header ── */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 20px 40px;
+    border-bottom: 1px solid var(--border);
+    background: var(--warm-white);
+  }
+
+  .logo {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .logo-icon {
+    width: 36px; height: 36px;
+    background: var(--ink);
+    border-radius: 4px;
+    display: grid;
+    place-items: center;
+  }
+
+  .logo-icon svg { width: 20px; height: 20px; }
+
+  .logo-text {
+    font-family: 'DM Serif Display', serif;
+    font-size: 1.4rem;
+    letter-spacing: -0.02em;
+    color: var(--ink);
+  }
+
+  .logo-text span {
+    color: var(--thread-red);
+    font-style: italic;
+  }
+
+  .header-meta {
+    font-size: 0.7rem;
+    color: var(--muted);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  /* ── Main Layout ── */
+  main {
+    display: grid;
+    grid-template-columns: 380px 1fr;
+    min-height: calc(100vh - 65px);
+  }
+
+  /* ── Left Panel ── */
+  .sidebar {
+    background: var(--warm-white);
+    border-right: 1px solid var(--border);
+    padding: 32px 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+    overflow-y: auto;
+  }
+
+  .section-label {
+    font-size: 0.65rem;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .section-label::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: var(--border);
+  }
+
+  /* Upload zone */
+  .upload-zone {
+    border: 1.5px dashed var(--border);
+    border-radius: 8px;
+    padding: 32px 20px;
+    text-align: center;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    background: var(--cream);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .upload-zone:hover, .upload-zone.drag-over {
+    border-color: var(--thread-teal);
+    background: #f0faf8;
+  }
+
+  .upload-zone input[type=file] {
+    position: absolute; inset: 0;
+    opacity: 0; cursor: pointer; width: 100%; height: 100%;
+  }
+
+  .upload-icon {
+    width: 48px; height: 48px;
+    margin: 0 auto 14px;
+    background: var(--panel);
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--border);
+  }
+
+  .upload-icon svg { width: 22px; height: 22px; stroke: var(--muted); }
+
+  .upload-title {
+    font-family: 'DM Serif Display', serif;
+    font-size: 1rem;
+    margin-bottom: 6px;
+  }
+
+  .upload-sub {
+    font-size: 0.7rem;
+    color: var(--muted);
+    line-height: 1.6;
+  }
+
+  /* Image preview thumbnail */
+  .img-preview-wrap {
+    display: none;
+    position: relative;
+  }
+
+  .img-preview-wrap.visible { display: block; }
+
+  .img-preview-wrap img {
+    width: 100%;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    display: block;
+  }
+
+  .img-preview-clear {
+    position: absolute;
+    top: 8px; right: 8px;
+    width: 26px; height: 26px;
+    background: var(--ink);
+    color: white;
+    border: none;
+    border-radius: 50%;
+    cursor: pointer;
+    font-size: 14px;
+    display: grid;
+    place-items: center;
+    opacity: 0.8;
+  }
+
+  .img-preview-clear:hover { opacity: 1; }
+
+  /* Controls */
+  .control-group { display: flex; flex-direction: column; gap: 14px; }
+
+  .control-row {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .control-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+  }
+
+  .control-name {
+    font-size: 0.72rem;
+    letter-spacing: 0.04em;
+    color: var(--ink);
+  }
+
+  .control-val {
+    font-size: 0.7rem;
+    color: var(--thread-teal);
+    font-weight: 500;
+    min-width: 40px;
+    text-align: right;
+  }
+
+  input[type=range] {
+    -webkit-appearance: none;
+    width: 100%;
+    height: 3px;
+    background: var(--border);
+    border-radius: 2px;
+    outline: none;
+    cursor: pointer;
+  }
+
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px; height: 14px;
+    border-radius: 50%;
+    background: var(--ink);
+    border: 2px solid var(--warm-white);
+    box-shadow: 0 1px 4px var(--shadow);
+    cursor: pointer;
+    transition: transform 0.15s;
+  }
+
+  input[type=range]::-webkit-slider-thumb:hover { transform: scale(1.2); }
+
+  select {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--cream);
+    font-family: 'DM Mono', monospace;
+    font-size: 0.75rem;
+    color: var(--ink);
+    cursor: pointer;
+    outline: none;
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%238a7f72'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+  }
+
+  select:focus { border-color: var(--thread-teal); }
+
+  /* Convert button */
+  .convert-btn {
+    width: 100%;
+    padding: 14px;
+    background: var(--ink);
+    color: var(--cream);
+    border: none;
+    border-radius: 6px;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.8rem;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.2s;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .convert-btn:hover:not(:disabled) {
+    background: #2d2520;
+    transform: translateY(-1px);
+    box-shadow: 0 4px 16px var(--shadow);
+  }
+
+  .convert-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  .convert-btn.loading::after {
+    content: '';
+    position: absolute;
+    bottom: 0; left: 0;
+    height: 2px;
+    background: var(--thread-teal);
+    animation: progress 2s ease-in-out infinite;
+  }
+
+  @keyframes progress {
+    0% { width: 0%; left: 0; }
+    50% { width: 70%; left: 15%; }
+    100% { width: 0%; left: 100%; }
+  }
+
+  /* Download area */
+  .download-area {
+    display: none;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .download-area.visible { display: flex; }
+
+  .download-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    background: var(--panel);
+    cursor: pointer;
+    text-decoration: none;
+    color: var(--ink);
+    font-family: 'DM Mono', monospace;
+    font-size: 0.72rem;
+    transition: all 0.15s;
+  }
+
+  .download-btn:hover {
+    border-color: var(--thread-teal);
+    background: #f0faf8;
+  }
+
+  .download-badge {
+    background: var(--ink);
+    color: var(--cream);
+    padding: 2px 7px;
+    border-radius: 3px;
+    font-size: 0.62rem;
+    letter-spacing: 0.06em;
+  }
+
+  /* Stats bar */
+  .stats-bar {
+    display: none;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .stats-bar.visible { display: grid; }
+
+  .stat-item {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 5px;
+    padding: 10px 12px;
+  }
+
+  .stat-num {
+    font-family: 'DM Serif Display', serif;
+    font-size: 1.2rem;
+    line-height: 1;
+    margin-bottom: 2px;
+  }
+
+  .stat-label {
+    font-size: 0.62rem;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  /* ── Right Panel — Canvas ── */
+  .canvas-area {
+    display: flex;
+    flex-direction: column;
+    background: var(--cream);
+    position: relative;
+  }
+
+  .canvas-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 24px;
+    border-bottom: 1px solid var(--border);
+    background: var(--warm-white);
+  }
+
+  .canvas-toolbar-left {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .toolbar-status {
+    font-size: 0.72rem;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .status-dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--border);
+    transition: background 0.3s;
+  }
+
+  .status-dot.animating { background: var(--thread-teal); animation: pulse 1s infinite; }
+  .status-dot.done { background: var(--thread-gold); }
+
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+  .speed-control {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.7rem;
+    color: var(--muted);
+  }
+
+  .speed-btn {
+    padding: 4px 10px;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    background: transparent;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.65rem;
+    cursor: pointer;
+    color: var(--ink);
+    transition: all 0.15s;
+  }
+
+  .speed-btn.active, .speed-btn:hover {
+    background: var(--ink);
+    color: var(--cream);
+    border-color: var(--ink);
+  }
+
+  .replay-btn {
+    padding: 5px 12px;
+    border: 1px solid var(--border);
+    border-radius: 3px;
+    background: transparent;
+    font-family: 'DM Mono', monospace;
+    font-size: 0.65rem;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+    color: var(--ink);
+    transition: all 0.15s;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .replay-btn:hover { background: var(--panel); }
+
+  .canvas-wrap {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    padding: 40px;
+    position: relative;
+  }
+
+  .canvas-placeholder {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16px;
+    color: var(--border);
+    text-align: center;
+    pointer-events: none;
+  }
+
+  .canvas-placeholder svg { width: 64px; height: 64px; stroke: var(--border); }
+
+  .canvas-placeholder p {
+    font-size: 0.75rem;
+    color: var(--muted);
+    max-width: 240px;
+    line-height: 1.7;
+  }
+
+  /* The actual stitch canvas */
+  #stitchCanvas {
+    display: none;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    box-shadow: 0 8px 40px var(--shadow);
+    background: white;
+    max-width: 100%;
+    max-height: calc(100vh - 160px);
+  }
+
+  #stitchCanvas.visible { display: block; }
+
+  /* Thread color legend */
+  .thread-legend {
+    display: none;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 14px 24px;
+    border-top: 1px solid var(--border);
+    background: var(--warm-white);
+  }
+
+  .thread-legend.visible { display: flex; }
+
+  .thread-chip {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    font-size: 0.65rem;
+    letter-spacing: 0.04em;
+  }
+
+  .thread-swatch {
+    width: 10px; height: 10px;
+    border-radius: 50%;
+    border: 1px solid rgba(0,0,0,0.15);
+    flex-shrink: 0;
+  }
+
+  /* Progress overlay during animation */
+  .anim-progress {
+    position: absolute;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: rgba(26,20,16,0.85);
+    color: var(--cream);
+    padding: 6px 16px;
+    border-radius: 20px;
+    font-size: 0.68rem;
+    letter-spacing: 0.06em;
+    display: none;
+    backdrop-filter: blur(4px);
+  }
+
+  .anim-progress.visible { display: block; }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    bottom: 28px; right: 28px;
+    background: var(--ink);
+    color: var(--cream);
+    padding: 12px 20px;
+    border-radius: 6px;
+    font-size: 0.72rem;
+    letter-spacing: 0.04em;
+    transform: translateY(80px);
+    opacity: 0;
+    transition: all 0.3s cubic-bezier(0.34,1.56,0.64,1);
+    z-index: 999;
+    max-width: 300px;
+  }
+
+  .toast.show { transform: translateY(0); opacity: 1; }
+  .toast.error { background: var(--thread-red); }
+  .toast.success { background: var(--thread-teal); }
+
+/* ── Toggle switch ────────────────────────────────────────────────────── */
+.toggle-switch {
+  position: relative;
+  display: inline-block;
+  width: 44px;
+  height: 24px;
+  flex-shrink: 0;
+}
+.toggle-switch input { opacity: 0; width: 0; height: 0; }
+.toggle-slider {
+  position: absolute;
+  cursor: pointer;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: #444;
+  border-radius: 24px;
+  transition: background 0.2s;
+}
+.toggle-slider:before {
+  content: '';
+  position: absolute;
+  height: 18px; width: 18px;
+  left: 3px; bottom: 3px;
+  background: white;
+  border-radius: 50%;
+  transition: transform 0.2s;
+}
+.toggle-switch input:checked + .toggle-slider { background: var(--accent, #7c6cfc); }
+.toggle-switch input:checked + .toggle-slider:before { transform: translateX(20px); }
+.control-hint {
+  margin: 4px 0 0;
+  font-size: 11px;
+  color: #888;
+  line-height: 1.4;
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">
+      <svg viewBox="0 0 20 20" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M10 2C10 2 4 6 4 11a6 6 0 0012 0c0-5-6-9-6-9z" stroke="white" stroke-width="1.5" stroke-linejoin="round"/>
+        <path d="M10 6v8M7 9l3-3 3 3" stroke="white" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+    </div>
+    <span class="logo-text">Stitch<span>Forge</span></span>
+  </div>
+  <div class="header-meta">Image → Embroidery Converter</div>
+</header>
+
+<main>
+  <!-- ── Sidebar ── -->
+  <aside class="sidebar">
+
+    <div>
+      <div class="section-label">Source Image</div>
+      <div class="upload-zone" id="uploadZone">
+        <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp,image/bmp">
+        <div class="upload-icon">
+          <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1M8 12l4-4 4 4M12 8v8" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+        <div class="upload-title">Drop image here</div>
+        <div class="upload-sub">PNG, JPG, WebP — up to 20 MB</div>
+      </div>
+      <div class="img-preview-wrap" id="imgPreviewWrap">
+        <img id="imgPreview" src="" alt="Preview">
+        <button class="img-preview-clear" id="clearImg" title="Remove">✕</button>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-label">Output Format</div>
+      <select id="formatSelect">
+        <option value="dst">DST — Tajima (universal)</option>
+        <option value="pes">PES — Brother / Babylock</option>
+        <option value="jef">JEF — Janome</option>
+        <option value="vp3">VP3 — Viking / Pfaff</option>
+        <option value="exp">EXP — Melco / Bernina</option>
+        <option value="hus">HUS — Husqvarna (legacy)</option>
+        <option value="emb">EMB — Wilcom (editable)</option>
+      </select>
+    </div>
+
+    <div>
+      <div class="section-label">Digitizing Settings</div>
+      <div class="control-group">
+
+        <div class="control-row">
+          <div class="control-top">
+            <span class="control-name">Target Width</span>
+            <span class="control-val" id="widthVal">100 mm</span>
+          </div>
+          <input type="range" id="widthMm" min="20" max="500" value="100" step="5">
+        </div>
+
+        <div class="control-row">
+          <div class="control-top">
+            <span class="control-name">Target Height</span>
+            <span class="control-val" id="heightVal">Auto</span>
+          </div>
+          <input type="range" id="heightMm" min="0" max="1500" value="0" step="10">
+        </div>
+
+        <div class="control-row">
+          <div class="control-top">
+            <span class="control-name">Target Stitches</span>
+            <span class="control-val" id="stitchesVal">Auto</span>
+          </div>
+          <input type="range" id="targetStitches" min="0" max="500000" value="0" step="5000">
+        </div>
+
+        <div class="control-row">
+          <div class="control-top">
+            <span class="control-name">Max Jump Stitches</span>
+            <span class="control-val" id="jumpVal">Auto</span>
+          </div>
+          <input type="range" id="maxJumps" min="0" max="500" value="0" step="5">
+        </div>
+
+        <div class="control-row">
+          <div class="control-top">
+            <span class="control-name">Outline Only</span>
+            <label class="toggle-switch">
+              <input type="checkbox" id="outlineOnly">
+              <span class="toggle-slider"></span>
+            </label>
+          </div>
+          <p class="control-hint">Trace contours only — no fill stitching. Preserves exact thread colors from the design.</p>
+        </div>
+
+        <div class="control-row">
+          <div class="control-top">
+            <span class="control-name">Thread Colors</span>
+            <span class="control-val" id="colorsVal">8</span>
+          </div>
+          <input type="range" id="maxColors" min="2" max="16" value="8" step="1">
+        </div>
+
+        <div class="control-row">
+          <div class="control-top">
+            <span class="control-name">Fill Angle</span>
+            <span class="control-val" id="angleVal">45°</span>
+          </div>
+          <input type="range" id="fillAngle" min="0" max="175" value="45" step="5">
+        </div>
+
+        <div class="control-row">
+          <div class="control-top">
+            <span class="control-name">Stitch Density</span>
+            <span class="control-val" id="densityVal">0.40 mm</span>
+          </div>
+          <input type="range" id="fillSpacing" min="2" max="15" value="4" step="1">
+        </div>
+
+        <div class="control-row">
+          <div class="control-top">
+            <span class="control-name">Pull Compensation</span>
+            <span class="control-val" id="pullVal">0.20 mm</span>
+          </div>
+          <input type="range" id="pullComp" min="0" max="10" value="2" step="1">
+        </div>
+
+      </div>
+    </div>
+
+    <div>
+      <button class="convert-btn" id="convertBtn" disabled>
+        Convert to Embroidery
+      </button>
+    </div>
+
+    <div class="stats-bar" id="statsBar">
+      <div class="stat-item">
+        <div class="stat-num" id="statStitches">—</div>
+        <div class="stat-label">Stitches</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-num" id="statColors">—</div>
+        <div class="stat-label">Colors</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-num" id="statSize">—</div>
+        <div class="stat-label">Width mm</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-num" id="statTime">—</div>
+        <div class="stat-label">Seconds</div>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-label" id="downloadLabel" style="display:none">Download</div>
+      <div class="download-area" id="downloadArea"></div>
+    </div>
+
+  </aside>
+
+  <!-- ── Canvas Area ── -->
+  <section class="canvas-area">
+    <div class="canvas-toolbar">
+      <div class="canvas-toolbar-left">
+        <div class="toolbar-status">
+          <div class="status-dot" id="statusDot"></div>
+          <span id="statusText">Waiting for image</span>
+        </div>
+      </div>
+      <div style="display:flex;align-items:center;gap:12px">
+        <div class="speed-control">
+          <span>Speed</span>
+          <button class="speed-btn" data-speed="200" onclick="setSpeed(this)">1×</button>
+          <button class="speed-btn active" data-speed="800" onclick="setSpeed(this)">4×</button>
+          <button class="speed-btn" data-speed="3000" onclick="setSpeed(this)">16×</button>
+        </div>
+        <button class="replay-btn" id="replayBtn" onclick="replayAnimation()" style="display:none">
+          ↺ Replay
+        </button>
+      </div>
+    </div>
+
+    <div class="canvas-wrap">
+      <div class="canvas-placeholder" id="placeholder">
+        <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <rect x="8" y="8" width="48" height="48" rx="4" stroke-width="2"/>
+          <path d="M8 28h48M28 8v48" stroke-width="1.5" stroke-dasharray="4 3"/>
+          <circle cx="32" cy="32" r="8" stroke-width="2"/>
+          <path d="M24 40l16-16" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        <p>Upload an image and click Convert — your stitch preview will animate here in real time.</p>
+      </div>
+      <canvas id="stitchCanvas" width="700" height="600"></canvas>
+      <div class="anim-progress" id="animProgress">0%</div>
+    </div>
+
+    <div class="thread-legend" id="threadLegend"></div>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ── State ──────────────────────────────────────────────────────────────────
+const API_BASE = 'http://localhost:8000'; // Change to your VPS domain in production
+
+let selectedFile = null;
+let previewData = null;
+let animFrame = null;
+let stitchesPerFrame = 800; // default 4×
+
+// ── DOM refs ───────────────────────────────────────────────────────────────
+const fileInput     = document.getElementById('fileInput');
+const uploadZone    = document.getElementById('uploadZone');
+const imgPreview    = document.getElementById('imgPreview');
+const imgPreviewWrap= document.getElementById('imgPreviewWrap');
+const clearImg      = document.getElementById('clearImg');
+const convertBtn    = document.getElementById('convertBtn');
+const statusDot     = document.getElementById('statusDot');
+const statusText    = document.getElementById('statusText');
+const placeholder   = document.getElementById('placeholder');
+const canvas        = document.getElementById('stitchCanvas');
+const ctx           = canvas.getContext('2d');
+const animProgress  = document.getElementById('animProgress');
+const threadLegend  = document.getElementById('threadLegend');
+const downloadArea  = document.getElementById('downloadArea');
+const downloadLabel = document.getElementById('downloadLabel');
+const statsBar      = document.getElementById('statsBar');
+const replayBtn     = document.getElementById('replayBtn');
+const toast         = document.getElementById('toast');
+
+// ── Sliders ────────────────────────────────────────────────────────────────
+document.getElementById('widthMm').addEventListener('input', e => {
+  document.getElementById('widthVal').textContent = e.target.value + ' mm';
+});
+document.getElementById('heightMm').addEventListener('input', e => {
+  const v = parseInt(e.target.value);
+  document.getElementById('heightVal').textContent = v === 0 ? 'Auto' : v + ' mm';
+});
+document.getElementById('targetStitches').addEventListener('input', e => {
+  const v = parseInt(e.target.value);
+  document.getElementById('stitchesVal').textContent = v === 0 ? 'Auto' : v.toLocaleString();
+});
+document.getElementById('maxJumps').addEventListener('input', e => {
+  const v = parseInt(e.target.value);
+  document.getElementById('jumpVal').textContent = v === 0 ? 'Auto' : v;
+});
+document.getElementById('maxColors').addEventListener('input', e => {
+  document.getElementById('colorsVal').textContent = e.target.value;
+});
+document.getElementById('fillAngle').addEventListener('input', e => {
+  document.getElementById('angleVal').textContent = e.target.value + '°';
+});
+document.getElementById('fillSpacing').addEventListener('input', e => {
+  document.getElementById('densityVal').textContent = (e.target.value / 10).toFixed(2) + ' mm';
+});
+document.getElementById('pullComp').addEventListener('input', e => {
+  document.getElementById('pullVal').textContent = (e.target.value / 10).toFixed(2) + ' mm';
+});
+
+// ── File Handling ──────────────────────────────────────────────────────────
+fileInput.addEventListener('change', e => handleFile(e.target.files[0]));
+
+uploadZone.addEventListener('dragover', e => { e.preventDefault(); uploadZone.classList.add('drag-over'); });
+uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('drag-over'));
+uploadZone.addEventListener('drop', e => {
+  e.preventDefault();
+  uploadZone.classList.remove('drag-over');
+  handleFile(e.dataTransfer.files[0]);
+});
+
+clearImg.addEventListener('click', () => {
+  selectedFile = null;
+  imgPreviewWrap.classList.remove('visible');
+  uploadZone.style.display = '';
+  convertBtn.disabled = true;
+  fileInput.value = '';
+});
+
+function handleFile(file) {
+  if (!file || !file.type.startsWith('image/')) return showToast('Please upload a valid image file.', 'error');
+  selectedFile = file;
+  const reader = new FileReader();
+  reader.onload = e => {
+    imgPreview.src = e.target.result;
+    imgPreviewWrap.classList.add('visible');
+    uploadZone.style.display = 'none';
+    convertBtn.disabled = false;
+  };
+  reader.readAsDataURL(file);
+}
+
+// ── Convert ────────────────────────────────────────────────────────────────
+convertBtn.addEventListener('click', async () => {
+  if (!selectedFile) return;
+
+  convertBtn.disabled = true;
+  convertBtn.classList.add('loading');
+  convertBtn.textContent = 'Converting…';
+  setStatus('animating', 'Digitizing image…');
+  clearCanvas();
+
+  const fd = new FormData();
+  fd.append('image', selectedFile);
+  fd.append('format', document.getElementById('formatSelect').value);
+  fd.append('target_width_mm', document.getElementById('widthMm').value);
+  fd.append('max_colors', document.getElementById('maxColors').value);
+  fd.append('fill_angle_deg', document.getElementById('fillAngle').value);
+  fd.append('fill_spacing_mm', (document.getElementById('fillSpacing').value / 10).toFixed(2));
+  fd.append('pull_compensation_mm', (document.getElementById('pullComp').value / 10).toFixed(2));
+  const hVal = parseInt(document.getElementById('heightMm').value);
+  const sVal = parseInt(document.getElementById('targetStitches').value);
+  const jVal = parseInt(document.getElementById('maxJumps').value);
+  if (hVal > 0) fd.append('target_height_mm', hVal);
+  if (sVal > 0) fd.append('target_stitches', sVal);
+  if (jVal > 0) fd.append('max_jumps', jVal);
+  fd.append('include_preview', 'true');
+  fd.append('outline_only', document.getElementById('outlineOnly').checked ? 'true' : 'false');
+
+  try {
+    const res = await fetch(`${API_BASE}/convert`, { method: 'POST', body: fd });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `Server error ${res.status}`);
+    }
+
+    const json = await res.json();
+
+    // Update stats
+    updateStats(json);
+
+    // Setup download
+    setupDownload(json);
+
+    // Animate preview
+    previewData = json.preview;
+    animateStitches(json.preview, json.width_mm, json.height_mm);
+
+    showToast(`✓ ${json.stitch_count.toLocaleString()} stitches ready`, 'success');
+  } catch (err) {
+    setStatus('', 'Error');
+    showToast(err.message || 'Connection failed. Is the backend running?', 'error');
+    console.error(err);
+  } finally {
+    convertBtn.classList.remove('loading');
+    convertBtn.disabled = false;
+    convertBtn.textContent = 'Convert to Embroidery';
+  }
+});
+
+// ── Canvas Animation ────────────────────────────────────────────────────────
+function clearCanvas() {
+  if (animFrame) cancelAnimationFrame(animFrame);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  canvas.classList.remove('visible');
+  placeholder.style.display = '';
+  threadLegend.classList.remove('visible');
+  animProgress.classList.remove('visible');
+  replayBtn.style.display = 'none';
+}
+
+function animateStitches(preview, wMm, hMm) {
+  const { stitches, colors } = preview;
+  if (!stitches || !stitches.length) return;
+
+  // Build thread legend
+  buildLegend(colors);
+
+  // Size canvas to fit panel
+  const wrap = canvas.parentElement;
+  const maxW  = wrap.clientWidth - 80;
+  const maxH  = wrap.clientHeight - 80;
+  const scale = Math.min(maxW / wMm, maxH / hMm, 6);
+
+  canvas.width  = Math.round(wMm * scale);
+  canvas.height = Math.round(hMm * scale);
+
+  placeholder.style.display = 'none';
+  canvas.classList.add('visible');
+  animProgress.classList.add('visible');
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  let i = 0;
+  let prevX = 0, prevY = 0;
+  const total = stitches.length;
+
+  // Pre-parse hex colors to avoid string ops in hot loop
+  const parsedColors = colors.map(parseColor);
+
+  function drawBatch() {
+    const end = Math.min(i + stitchesPerFrame, total);
+
+    for (; i < end; i++) {
+      const s = stitches[i];
+      const sx = s.x * scale;
+      const sy = s.y * scale;
+
+      if (s.t === 'normal') {
+        const c = parsedColors[s.c] || parsedColors[0];
+        ctx.strokeStyle = `rgba(${c.r},${c.g},${c.b},0.85)`;
+        ctx.lineWidth   = Math.max(0.8, scale * 0.07);
+        ctx.lineCap     = 'round';
+        ctx.beginPath();
+        ctx.moveTo(prevX, prevY);
+        ctx.lineTo(sx, sy);
+        ctx.stroke();
+      } else if (s.t === 'color_change' || s.t === 'jump') {
+        // Start new path, no line drawn
+      }
+
+      prevX = sx;
+      prevY = sy;
+    }
+
+    const pct = Math.round((i / total) * 100);
+    animProgress.textContent = pct + '%';
+
+    if (i < total) {
+      animFrame = requestAnimationFrame(drawBatch);
+      setStatus('animating', `Rendering… ${pct}%`);
+    } else {
+      animProgress.classList.remove('visible');
+      setStatus('done', `${stitches.filter(s=>s.t==='normal').length.toLocaleString()} stitches`);
+      replayBtn.style.display = 'flex';
+    }
+  }
+
+  animFrame = requestAnimationFrame(drawBatch);
+}
+
+function parseColor(hex) {
+  const r = parseInt(hex.slice(1,3),16);
+  const g = parseInt(hex.slice(3,5),16);
+  const b = parseInt(hex.slice(5,7),16);
+  return { r, g, b };
+}
+
+function replayAnimation() {
+  if (!previewData) return;
+  replayBtn.style.display = 'none';
+  animateStitches(previewData, previewData.width_mm, previewData.height_mm);
+}
+
+window.replayAnimation = replayAnimation;
+
+function setSpeed(btn) {
+  document.querySelectorAll('.speed-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  stitchesPerFrame = parseInt(btn.dataset.speed);
+}
+
+window.setSpeed = setSpeed;
+
+// ── Legend ─────────────────────────────────────────────────────────────────
+function buildLegend(colors) {
+  threadLegend.innerHTML = '';
+  colors.forEach((hex, i) => {
+    const chip = document.createElement('div');
+    chip.className = 'thread-chip';
+    chip.innerHTML = `<div class="thread-swatch" style="background:${hex}"></div>Thread ${i+1} <span style="color:var(--muted);margin-left:2px">${hex}</span>`;
+    threadLegend.appendChild(chip);
+  });
+  threadLegend.classList.add('visible');
+}
+
+// ── Stats ──────────────────────────────────────────────────────────────────
+function updateStats(json) {
+  document.getElementById('statStitches').textContent = json.stitch_count.toLocaleString();
+  document.getElementById('statColors').textContent   = json.preview.colors.length;
+  document.getElementById('statSize').textContent     = Math.round(json.width_mm);
+  document.getElementById('statTime').textContent     = json.processing_time_s.toFixed(1) + 's';
+  statsBar.classList.add('visible');
+}
+
+// ── Download ───────────────────────────────────────────────────────────────
+function setupDownload(json) {
+  downloadArea.innerHTML = '';
+  downloadLabel.style.display = '';
+  downloadArea.classList.add('visible');
+
+  const bytes = Uint8Array.from(atob(json.file_b64), c => c.charCodeAt(0));
+  const blob  = new Blob([bytes], { type: 'application/octet-stream' });
+  const url   = URL.createObjectURL(blob);
+
+  const a = document.createElement('a');
+  a.className = 'download-btn';
+  a.href = url;
+  a.download = json.filename;
+  a.innerHTML = `<span>${json.filename}</span><span class="download-badge">${json.format.toUpperCase()}</span>`;
+  downloadArea.appendChild(a);
+}
+
+// ── Status ─────────────────────────────────────────────────────────────────
+function setStatus(state, text) {
+  statusDot.className = 'status-dot' + (state ? ' ' + state : '');
+  statusText.textContent = text;
+}
+
+// ── Toast ──────────────────────────────────────────────────────────────────
+let toastTimer;
+function showToast(msg, type = '') {
+  clearTimeout(toastTimer);
+  toast.textContent = msg;
+  toast.className = 'toast' + (type ? ' ' + type : '');
+  requestAnimationFrame(() => toast.classList.add('show'));
+  toastTimer = setTimeout(() => toast.classList.remove('show'), 3800);
+}
+</script>
+</body>
+</html>
