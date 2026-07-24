@@ -1,4 +1,4 @@
-# StitchForge — Image to Embroidery Converter
+# AnyStitch— Image to Embroidery Converter
 
 Convert any image into an embroidery file (DST, PES, etc.) using algorithmic digitization with an optional ML-powered pipeline for style-consistent stitch prediction.
 
